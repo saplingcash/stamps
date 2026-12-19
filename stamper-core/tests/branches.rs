@@ -84,7 +84,7 @@ fn the_branch_from_the_node_is_written_and_signed_over() {
 #[test]
 fn any_branch_value_works_without_a_code_change() {
     let k = crate::common::issuer("tests/branches/issuer-b");
-    for branch in [0xC2D6_D0B4u32, 0xC8E7_1055, 0x4DEC_4DF0, NU6_3, NU7, 0xDEAD_BEEF] {
+    for branch in [0xC2D6_D0B4u32, 0xC8E7_1055, 0x4DEC_4DF0, NU6_3, NU7, 0x42E1_3092, 0xDEAD_BEEF] {
         let built = build(&k, &request(branch)).unwrap();
         assert_eq!(reparse(&built.hex).0, branch);
     }

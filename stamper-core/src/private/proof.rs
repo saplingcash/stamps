@@ -127,34 +127,11 @@ pub fn issuers_from_params(json: &str) -> Result<(NetworkType, Vec<[u8; 20]>), S
 
 pub(crate) mod sig {
     use zcash_primitives::transaction::sighash::{PrecomputedSighashData, SignableInput};
-    use zcash_primitives::transaction::{Authorization, Transaction, TransactionData};
+    use zcash_primitives::transaction::Transaction;
     use zcash_protocol::value::Zatoshis;
     use zcash_transparent::address::Script;
-    use zcash_transparent::bundle::{Bundle, TxIn};
-    use zcash_transparent::sighash::{SighashType, TransparentAuthorizingContext};
-
-    #[derive(Debug)]
-    struct Spent {
-        amounts: Vec<Zatoshis>,
-        scripts: Vec<Script>,
-    }
-    impl zcash_transparent::bundle::Authorization for Spent {
-        type ScriptSig = Script;
-    }
-    impl TransparentAuthorizingContext for Spent {
-        fn input_amounts(&self) -> Vec<Zatoshis> {
-            self.amounts.clone()
-        }
-        fn input_scriptpubkeys(&self) -> Vec<Script> {
-            self.scripts.clone()
-        }
-    }
-    struct WithSpent;
-    impl Authorization for WithSpent {
-        type TransparentAuth = Spent;
-        type SaplingAuth = sapling::bundle::Authorized;
-        type OrchardAuth = orchard::bundle::Authorized;
-    }
+    use zcash_transparent::bundle::TxOut;
+    use zcash_transparent::sighash::{SighashType, TransparentSigningContext};
 
     /// The two pushes of a P2PKH scriptSig: the DER signature with its hash type, and the public key.
     pub fn pushes(ss: &[u8]) -> Option<(&[u8], &[u8])> {
@@ -169,22 +146,21 @@ pub(crate) mod sig {
     /// values of the coins it spends (their scripts are the P2PKH of those keys).
     pub fn verify(t: &Transaction, values: &[u64]) -> Result<(), String> {
         let tb = t.transparent_bundle().ok_or("no transparent part")?;
-        if values.len() != tb.vin.len() {
-            return Err(format!("{} spent-coin values given for {} inputs", values.len(), tb.vin.len()));
+        if values.len() != tb.vin().len() {
+            return Err(format!("{} spent-coin values given for {} inputs", values.len(), tb.vin().len()));
         }
         let mut keys = Vec::new();
         let mut scripts = Vec::new();
-        for i in &tb.vin {
+        for i in tb.vin() {
             let (sig, key) = pushes(&i.script_sig().0 .0).ok_or("an input is not a P2PKH spend")?;
             keys.push((sig.to_vec(), key.to_vec()));
             scripts.push(Script(zcash_script::script::Code(crate::address::p2pkh_script(&crate::address::hash160(key)))));
         }
         let amounts = values.iter().map(|v| Zatoshis::from_u64(*v).map_err(|_| "a spent-coin value is out of range".to_string())).collect::<Result<Vec<_>, _>>()?;
-        let spent = Spent { amounts: amounts.clone(), scripts: scripts.clone() };
-        let bundle = Bundle { vin: tb.vin.iter().map(|i| TxIn::from_parts(i.prevout().clone(), i.script_sig().clone(), i.sequence())).collect(), vout: tb.vout.clone(), authorization: spent };
-        let data: TransactionData<WithSpent> = t.clone().into_data().map_bundles(|_| Some(bundle), |s| s, |o| o);
-        // zcash_primitives 0.31: the digests are computed once, the signature hash per input from them
-        let pre = PrecomputedSighashData::new(data);
+        let coins = tb.vin().iter().zip(&amounts).zip(&scripts).map(|((i, v), sc)| (i.prevout().clone(), TxOut::new(*v, sc.clone()))).collect();
+        let context = TransparentSigningContext::new(coins, Vec::new());
+        // zcash_primitives 0.32: the digests are computed once, with the spent coins bound to their outpoints; the signature hash per input from them
+        let pre = PrecomputedSighashData::new_zip244_with_context(t.clone().into_data(), &(), &context).map_err(|e| format!("cannot form the signature hash: {e:?}"))?;
         let tbw = pre.tx().transparent_bundle().expect("set above");
         for (i, (sig, key)) in keys.iter().enumerate() {
             let (der, ht) = sig.split_at(sig.len().checked_sub(1).ok_or("an empty signature")?);
@@ -192,7 +168,7 @@ pub(crate) mod sig {
                 return Err("an input's signature is not SIGHASH_ALL".into());
             }
             let input = zcash_transparent::sighash::SignableInput::from_parts(tbw, SighashType::ALL, i, &scripts[i], &scripts[i], amounts[i]).map_err(|_| "cannot form the signature hash")?;
-            let digest = pre.signature_hash(&SignableInput::Transparent(input));
+            let digest = pre.signature_hash(&SignableInput::Transparent(input)).map_err(|e| format!("cannot form the signature hash: {e}"))?;
             use k256::ecdsa::signature::hazmat::PrehashVerifier;
             let vk = k256::ecdsa::VerifyingKey::from_sec1_bytes(key).map_err(|_| "an input's public key is not valid")?;
             let s = k256::ecdsa::Signature::from_der(der).map_err(|_| "an input's signature is not DER")?;
@@ -219,7 +195,7 @@ fn stamp_shape(t: &Transaction, issuers: &[[u8; 20]]) -> Result<(), String> {
     if hashes.is_empty() || !hashes.iter().all(|h| hex::decode(h).map(|b| known(&b)).unwrap_or(false)) {
         return Err("the transaction is not spent by a published issuer key".into());
     }
-    for o in &tb.vout {
+    for o in tb.vout() {
         let s = &o.script_pubkey().0 .0;
         if s.first() == Some(&0x6a) {
             continue;
@@ -256,7 +232,7 @@ pub fn receiver_address(receiver: &[u8; 43], network: NetworkType) -> String {
 /// The version 2 record's hash part, if the transaction carries exactly one OP_RETURN that is one.
 fn record_hash(t: &Transaction) -> Result<[u8; 18], String> {
     let tb = t.transparent_bundle().ok_or("no transparent part")?;
-    let rets: Vec<Vec<u8>> = tb.vout.iter().map(|o| o.script_pubkey().0 .0.clone()).filter(|s| s.first() == Some(&0x6a)).collect();
+    let rets: Vec<Vec<u8>> = tb.vout().iter().map(|o| o.script_pubkey().0 .0.clone()).filter(|s| s.first() == Some(&0x6a)).collect();
     if rets.len() != 1 {
         return Err("not exactly one OP_RETURN".into());
     }
@@ -270,7 +246,7 @@ fn record_hash(t: &Transaction) -> Result<[u8; 18], String> {
 fn input_key_hashes(t: &Transaction) -> Vec<String> {
     t.transparent_bundle()
         .map(|tb| {
-            tb.vin
+            tb.vin()
                 .iter()
                 .map(|i| {
                     let ss = &i.script_sig().0 .0;
@@ -418,7 +394,7 @@ pub fn inspect(tx: &[u8]) -> Result<Inspected, String> {
     shown.reverse();
     let (inputs, outputs) = match t.transparent_bundle() {
         Some(tb) => (
-            tb.vin
+            tb.vin()
                 .iter()
                 .map(|i| {
                     let mut prev = *i.prevout().hash();
@@ -426,7 +402,7 @@ pub fn inspect(tx: &[u8]) -> Result<Inspected, String> {
                     InspectedInput { prev_txid: hex::encode(prev), prev_index: i.prevout().n(), script_sig: hex::encode(&i.script_sig().0 .0) }
                 })
                 .collect(),
-            tb.vout.iter().map(|o| InspectedOutput { value: u64::from(o.value()), script: hex::encode(&o.script_pubkey().0 .0) }).collect(),
+            tb.vout().iter().map(|o| InspectedOutput { value: u64::from(o.value()), script: hex::encode(&o.script_pubkey().0 .0) }).collect(),
         ),
         None => (Vec::new(), Vec::new()),
     };

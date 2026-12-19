@@ -71,9 +71,9 @@ fn a_private_stamp_is_built_proved_and_its_proof_checks() {
 
     let tx = Transaction::read(&bytes[..], BranchId::Nu6_3).unwrap();
     let t = tx.transparent_bundle().unwrap();
-    assert_eq!(t.vin.len(), 1);
-    assert_eq!(t.vout.len(), 2);
-    let op = &t.vout[0].script_pubkey().0 .0;
+    assert_eq!(t.vin().len(), 1);
+    assert_eq!(t.vout().len(), 2);
+    let op = &t.vout()[0].script_pubkey().0 .0;
     assert_eq!(&op[..7], &[0x6a, 0x17, b'S', b'P', b'L', b'G', 2]);
     assert!(tx.sapling_bundle().is_none() && tx.orchard_bundle().is_none());
     let iw = tx.ironwood_bundle().unwrap();

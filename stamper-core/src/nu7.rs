@@ -15,6 +15,12 @@ pub const NU7_MAINNET_ACTIVATION: Option<u32> = Some(3_543_405);
 /// NU7's consensus branch id (ZIP 259).
 pub const NU7_BRANCH_ID: u32 = 0x7719_0AD9;
 
+/// Mainnet's NU8 activation height (zcash_protocol 0.12, which knows it; no pin needed).
+pub const NU8_MAINNET_ACTIVATION: u32 = 3_685_000;
+
+/// NU8's consensus branch id. NU8 transactions stay v6.
+pub const NU8_BRANCH_ID: u32 = 0x42E1_3092;
+
 /// NU6.3's consensus branch id (Ironwood), the branch mainnet runs before NU7.
 pub const NU6_3_BRANCH_ID: u32 = 0x37A5_165B;
 
@@ -64,6 +70,10 @@ mod params {
         if u32::from(BranchId::Nu7) != super::NU7_BRANCH_ID {
             return Err("librustzcash's NU7 branch id is not ZIP 259's".into());
         }
+        // an older librustzcash that does not know NU8 would sign under NU7 past its height
+        if MainNetwork.activation_height(NetworkUpgrade::Nu8) != Some(BlockHeight::from_u32(super::NU8_MAINNET_ACTIVATION)) || u32::from(BranchId::Nu8) != super::NU8_BRANCH_ID {
+            return Err(format!("librustzcash does not activate NU8 ({:#010x}) on mainnet at {}", super::NU8_BRANCH_ID, super::NU8_MAINNET_ACTIVATION));
+        }
         Ok(())
     }
 
@@ -91,6 +101,17 @@ mod params {
             for nu in [NetworkUpgrade::Sapling, NetworkUpgrade::Nu5, NetworkUpgrade::Nu6, NetworkUpgrade::Nu6_3] {
                 assert_eq!(m.activation_height(nu), MainNetwork.activation_height(nu));
             }
+        }
+
+        #[test]
+        fn mainnet_runs_nu8_from_3_685_000() {
+            let m = mainnet();
+            assert_eq!(BranchId::for_height(&m, BlockHeight::from_u32(3_684_999)), BranchId::Nu7);
+            let at = BranchId::for_height(&m, BlockHeight::from_u32(3_685_000));
+            assert_eq!(at, BranchId::Nu8);
+            assert_eq!(u32::from(at), 0x42E1_3092);
+            assert_eq!(m.activation_height(NetworkUpgrade::Nu8), MainNetwork.activation_height(NetworkUpgrade::Nu8));
+            assert_eq!(zcash_primitives::transaction::TxVersion::suggested_for_branch(at), zcash_primitives::transaction::TxVersion::V6);
         }
 
         #[test]

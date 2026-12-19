@@ -166,7 +166,7 @@ pub const INPUTS_NOT_VERIFIED: &str = "THE ORDER ADDRESS: the inputs name the or
 
 fn input_keys(t: &Transaction) -> Result<Vec<[u8; 33]>, String> {
     let tb = t.transparent_bundle().ok_or("the transaction has no transparent part")?;
-    tb.vin
+    tb.vin()
         .iter()
         .map(|i| {
             let (_, key) = sig::pushes(&i.script_sig().0 .0).ok_or("an input is not a P2PKH spend (a signature and a compressed key)")?;
@@ -213,10 +213,10 @@ fn shape_of(t: &Transaction) -> Result<PayoutShape, String> {
         return Err("the transaction puts nothing into the Ironwood pool".into());
     }
     let tb = t.transparent_bundle().ok_or("the transaction has no transparent part")?;
-    if tb.vout.len() != 1 {
-        return Err(format!("a payout stamp has one transparent output, the record; this transaction has {}", tb.vout.len()));
+    if tb.vout().len() != 1 {
+        return Err(format!("a payout stamp has one transparent output, the record; this transaction has {}", tb.vout().len()));
     }
-    let hashes = parse_v3_script(&tb.vout[0].script_pubkey().0 .0).ok_or("the transparent output is not a version 3 record")?;
+    let hashes = parse_v3_script(&tb.vout()[0].script_pubkey().0 .0).ok_or("the transparent output is not a version 3 record")?;
     if (1..hashes.len()).any(|i| hashes[..i].contains(&hashes[i])) {
         return Err("the record names one exit twice".into());
     }

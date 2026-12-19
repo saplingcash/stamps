@@ -48,7 +48,7 @@ fn a_swapped_scriptsig_with_the_same_txid_is_refused_or_flagged() {
     b.add_transparent_output(&issuer_addr, Zatoshis::from_u64(21_100 - 20_000 - 546).unwrap()).unwrap();
     b.add_ironwood_output::<std::convert::Infallible>(None, receiver, Zatoshis::from_u64(546).unwrap(), MemoBytes::from_bytes(&victim_receipt().memo().unwrap()).unwrap()).unwrap();
     let rule = FeeRule::non_standard(Zatoshis::from_u64(5_000).unwrap(), 2, 150, 34).unwrap();
-    let res = b.build(&signing, &[], &[], rand_core::UnwrapErr(rand::rngs::SysRng), &NoSapling, &NoSapling, &rule).unwrap();
+    let res = b.build(&signing, &zcash_transparent::builder::NoPqKeys, &[], &[], rand_core::UnwrapErr(rand::rngs::SysRng), &NoSapling, &NoSapling, &rule).unwrap();
     let mut real = Vec::new();
     res.transaction().write(&mut real).unwrap();
     let real_txid = *res.transaction().txid().as_ref();
@@ -74,6 +74,6 @@ fn a_swapped_scriptsig_with_the_same_txid_is_refused_or_flagged() {
     assert!(shown.not_checked[0].contains("NOT verified"));
     assert!(shown.checked.iter().all(|c| !c.contains("signature verifies")));
     let real_t = Transaction::read(&real[..], BranchId::Nu6_3).unwrap();
-    let real_wtxid = hex::encode([real_t.txid().as_ref().as_slice(), real_t.auth_commitment().as_bytes()].concat());
+    let real_wtxid = hex::encode([real_t.txid().as_ref().as_slice(), real_t.auth_commitment(&()).unwrap().as_bytes()].concat());
     assert_ne!(shown.wtxid, real_wtxid, "the wtxid covers the scriptSig");
 }

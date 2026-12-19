@@ -90,7 +90,7 @@ fn a_note_other_than_the_postage_fails_check() {
     let memo = MemoBytes::from_bytes(&victim_receipt().memo().unwrap()).unwrap();
     b.add_ironwood_output::<std::convert::Infallible>(None, orchard::Address::from_raw_address_bytes(&receiver).unwrap(), Zatoshis::from_u64(1).unwrap(), memo).unwrap();
     let rule = FeeRule::non_standard(Zatoshis::from_u64(5_000).unwrap(), 2, 150, 34).unwrap();
-    let res = b.build(&signing, &[], &[], rand_core::UnwrapErr(rand::rngs::SysRng), &NoSapling, &NoSapling, &rule).unwrap();
+    let res = b.build(&signing, &zcash_transparent::builder::NoPqKeys, &[], &[], rand_core::UnwrapErr(rand::rngs::SysRng), &NoSapling, &NoSapling, &rule).unwrap();
     let mut bytes = Vec::new();
     res.transaction().write(&mut bytes).unwrap();
     // make() skips it (value != 546) but a hand-made proof string checks

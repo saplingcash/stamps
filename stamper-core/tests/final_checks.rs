@@ -29,7 +29,7 @@ fn inspect_reads_a_v4_transaction() {
     b.add_transparent_p2pkh_input(pk, OutPoint::new(crate::common::label("tests/coin"), 0), TxOut::new(Zatoshis::from_u64(100_000).unwrap(), addr.script().into())).unwrap();
     b.add_transparent_output(&addr, Zatoshis::from_u64(90_000).unwrap()).unwrap();
     let rule = FeeRule::non_standard(Zatoshis::from_u64(5_000).unwrap(), 2, 150, 34).unwrap();
-    let res = b.build(&signing, &[], &[], rand_core::UnwrapErr(rand::rngs::SysRng), &NoSapling, &NoSapling, &rule).unwrap();
+    let res = b.build(&signing, &zcash_transparent::builder::NoPqKeys, &[], &[], rand_core::UnwrapErr(rand::rngs::SysRng), &NoSapling, &NoSapling, &rule).unwrap();
     assert_eq!(res.transaction().version(), TxVersion::V4);
     let mut bytes = Vec::new();
     res.transaction().write(&mut bytes).unwrap();
@@ -76,7 +76,7 @@ mod forge {
         b.add_transparent_output(&TransparentAddress::PublicKeyHash(issuer.pubkey_hash()), Zatoshis::from_u64(554).unwrap()).unwrap();
         b.add_ironwood_output::<std::convert::Infallible>(None, fvk.address_at(0u32, Scope::External), Zatoshis::from_u64(546).unwrap(), MemoBytes::from_bytes(&victim().memo().unwrap()).unwrap()).unwrap();
         let rule = FeeRule::non_standard(Zatoshis::from_u64(5_000).unwrap(), 2, 150, 34).unwrap();
-        let res = b.build(&signing, &[], &[], rand_core::UnwrapErr(rand::rngs::SysRng), &NoSapling, &NoSapling, &rule).unwrap();
+        let res = b.build(&signing, &zcash_transparent::builder::NoPqKeys, &[], &[], rand_core::UnwrapErr(rand::rngs::SysRng), &NoSapling, &NoSapling, &rule).unwrap();
         let mut real = Vec::new();
         res.transaction().write(&mut real).unwrap();
         let swapped = hex::decode(hex::encode(&real).replace(&hex::encode(forger.public_key()), &hex::encode(issuer.public_key()))).unwrap();

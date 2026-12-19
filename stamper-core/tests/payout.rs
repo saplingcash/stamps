@@ -28,7 +28,7 @@ use zcash_protocol::value::Zatoshis;
 use zcash_transparent::address::TransparentAddress;
 use zcash_transparent::builder::TransparentSigningSet;
 use zcash_transparent::bundle::{OutPoint, TxOut};
-use zcash_transparent::keys::{AccountPrivKey, AccountPubKey, NonHardenedChildIndex, TransparentKeyScope};
+use zcash_keys::keys::transparent::{AccountPrivKey, AccountPubKey, NonHardenedChildIndex, TransparentKeyScope};
 use zip32::AccountId;
 
 use common::label;
@@ -101,7 +101,7 @@ fn build_forward(seed: &str, exits: &[TestExit]) -> (Vec<u8>, Vec<u64>, Vec<Payo
         b.add_ironwood_output::<std::convert::Infallible>(None, to, Zatoshis::from_u64(r.received).unwrap(), MemoBytes::from_bytes(&r.memo().unwrap()).unwrap()).unwrap();
     }
     let rule = FeeRule::non_standard(Zatoshis::from_u64(MARGINAL).unwrap(), GRACE_ACTIONS as usize, P2PKH_STANDARD_INPUT_SIZE, P2PKH_STANDARD_OUTPUT_SIZE).unwrap();
-    let built = b.build(&signing, &[], &[], UnwrapErr(SysRng), &NoSapling, &NoSapling, &rule).unwrap();
+    let built = b.build(&signing, &zcash_transparent::builder::NoPqKeys, &[], &[], UnwrapErr(SysRng), &NoSapling, &NoSapling, &rule).unwrap();
     let mut bytes = Vec::new();
     built.transaction().write(&mut bytes).unwrap();
     (bytes, values, receipts)

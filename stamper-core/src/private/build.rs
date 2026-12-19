@@ -21,7 +21,7 @@ use zcash_protocol::consensus::{BlockHeight, BranchId, NetworkType, Parameters};
 use zcash_protocol::memo::MemoBytes;
 use zcash_protocol::value::Zatoshis;
 use zcash_transparent::address::TransparentAddress;
-use zcash_transparent::builder::TransparentSigningSet;
+use zcash_transparent::builder::{NoPqKeys, TransparentSigningSet};
 use zcash_transparent::bundle::{OutPoint, TxOut};
 
 use super::memo::Receipt;
@@ -163,7 +163,7 @@ fn build_on<P: Parameters + Clone, R: Rng + CryptoRng>(params: P, issuer: &Issue
     let fee_u64 = u64::from(fee);
     let change = req.input.value.checked_sub(POSTAGE + fee_u64).filter(|c| *c >= DUST).ok_or_else(|| format!("a coin of {} zat does not cover the postage, the fee of {fee_u64} and change", req.input.value))?;
     let builder = assemble(Zatoshis::from_u64(change).expect("change"))?;
-    let result = builder.build(&signing, &[], &[], rng, &NoSapling, &NoSapling, &rule).map_err(|e| format!("build: {e:?}"))?;
+    let result = builder.build(&signing, &NoPqKeys, &[], &[], rng, &NoSapling, &NoSapling, &rule).map_err(|e| format!("build: {e:?}"))?;
     let tx = result.transaction();
     if tx.version() != TxVersion::V6 {
         return Err("librustzcash did not build a v6 transaction".into());

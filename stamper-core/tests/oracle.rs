@@ -1,7 +1,7 @@
 //! The stamper's transactions checked against librustzcash, the reference implementation: it must
 //! parse them, compute the same transaction id, and the same SIGHASH_ALL digest for every input,
-//! under each consensus branch it knows. (NU7 is only in librustzcash behind an unstable flag; the
-//! branch is a plain number for our builder, tested in `branches.rs`.)
+//! under each consensus branch it knows, NU7 and NU8 included. (The branch is a plain number for our
+//! builder, tested in `branches.rs`.)
 
 mod common;
 
@@ -16,36 +16,13 @@ use transparent_oracle::*;
 
 mod transparent_oracle {
     pub use zcash_primitives::transaction::sighash::{PrecomputedSighashData, SignableInput};
-    pub use zcash_primitives::transaction::{Authorization, Transaction, TransactionData};
+    pub use zcash_primitives::transaction::Transaction;
     pub use zcash_protocol::consensus::BranchId;
     pub use zcash_protocol::value::Zatoshis;
     pub use zcash_script::script;
     pub use zcash_transparent::address::Script;
-    pub use zcash_transparent::bundle::{Bundle, TxIn as ZTxIn};
-    pub use zcash_transparent::sighash::{SighashType, TransparentAuthorizingContext};
-}
-
-#[derive(Debug)]
-struct Ctx {
-    amounts: Vec<Zatoshis>,
-    scripts: Vec<Script>,
-}
-impl zcash_transparent::bundle::Authorization for Ctx {
-    type ScriptSig = Script;
-}
-impl TransparentAuthorizingContext for Ctx {
-    fn input_amounts(&self) -> Vec<Zatoshis> {
-        self.amounts.clone()
-    }
-    fn input_scriptpubkeys(&self) -> Vec<Script> {
-        self.scripts.clone()
-    }
-}
-struct Auth;
-impl Authorization for Auth {
-    type TransparentAuth = Ctx;
-    type SaplingAuth = sapling::bundle::Authorized;
-    type OrchardAuth = orchard::bundle::Authorized;
+    pub use zcash_transparent::bundle::TxOut as ZTxOut;
+    pub use zcash_transparent::sighash::{SighashType, TransparentSigningContext};
 }
 
 fn key(n: u8) -> IssuerKey {
@@ -56,21 +33,16 @@ fn key(n: u8) -> IssuerKey {
 fn oracle(bytes: &[u8], branch: BranchId, spent: &[SpentCoin]) -> ([u8; 32], Vec<[u8; 32]>) {
     let tx = Transaction::read(bytes, branch).expect("librustzcash parses the transaction");
     let txid = *tx.txid().as_ref();
-    let data = tx.deref();
-    let b = data.transparent_bundle().expect("a transparent bundle");
-    let ctx = Ctx {
-        amounts: spent.iter().map(|c| Zatoshis::from_u64(c.value).unwrap()).collect(),
-        scripts: spent.iter().map(|c| Script(script::Code(c.script.clone()))).collect(),
-    };
-    let bundle = Bundle { vin: b.vin.iter().map(|i| ZTxIn::from_parts(i.prevout().clone(), i.script_sig().clone(), i.sequence())).collect(), vout: b.vout.clone(), authorization: ctx };
-    let tdata: TransactionData<Auth> = TransactionData::from_parts(data.version(), data.consensus_branch_id(), data.lock_time(), data.expiry_height(), Some(bundle), None, None, None);
-    let pre = PrecomputedSighashData::new(tdata);
+    let b = tx.transparent_bundle().expect("a transparent bundle");
+    let amounts: Vec<Zatoshis> = spent.iter().map(|c| Zatoshis::from_u64(c.value).unwrap()).collect();
+    let scripts: Vec<Script> = spent.iter().map(|c| Script(script::Code(c.script.clone()))).collect();
+    let ctx = TransparentSigningContext::new(b.vin().iter().zip(&amounts).zip(&scripts).map(|((i, v), s)| (i.prevout().clone(), ZTxOut::new(*v, s.clone()))).collect(), Vec::new());
+    let pre = PrecomputedSighashData::new_zip244_with_context(tx.deref().clone(), &(), &ctx).unwrap();
     let tb = pre.tx().transparent_bundle().unwrap();
     let mut sighashes = Vec::new();
     for i in 0..spent.len() {
-        let spk = &tb.authorization.scripts[i];
-        let input = SignableInput::Transparent(zcash_transparent::sighash::SignableInput::from_parts(tb, SighashType::ALL, i, spk, spk, tb.authorization.amounts[i]).unwrap());
-        sighashes.push(*pre.signature_hash(&input).as_ref());
+        let input = SignableInput::Transparent(zcash_transparent::sighash::SignableInput::from_parts(tb, SighashType::ALL, i, &scripts[i], &scripts[i], amounts[i]).unwrap());
+        sighashes.push(*pre.signature_hash(&input).unwrap().as_ref());
     }
     (txid, sighashes)
 }
@@ -81,7 +53,7 @@ fn branch_id(b: BranchId) -> u32 {
 
 #[test]
 fn txid_and_sighash_match_librustzcash_on_every_known_branch() {
-    for branch in [BranchId::Nu5, BranchId::Nu6, BranchId::Nu6_1, BranchId::Nu6_2, BranchId::Nu6_3] {
+    for branch in [BranchId::Nu5, BranchId::Nu6, BranchId::Nu6_1, BranchId::Nu6_2, BranchId::Nu6_3, BranchId::Nu7, BranchId::Nu8] {
         for n_inputs in 1..=3u8 {
             let k = key(7);
             let issuer_script = p2pkh_script(&k.pubkey_hash());
@@ -130,7 +102,7 @@ fn a_built_stamp_parses_in_librustzcash_and_its_signature_verifies() {
     assert_eq!(hex::encode(shown), built.txid);
     // the scriptSig's signature verifies against librustzcash's own digest, with the issuer key
     let tx = Transaction::read(&bytes[..], BranchId::Nu6_3).unwrap();
-    let sig_script = tx.transparent_bundle().unwrap().vin[0].script_sig().0 .0.clone();
+    let sig_script = tx.transparent_bundle().unwrap().vin()[0].script_sig().0 .0.clone();
     let sig_len = sig_script[0] as usize;
     let der = &sig_script[1..sig_len]; // without the hash type byte
     let sig = k256::ecdsa::Signature::from_der(der).unwrap();
